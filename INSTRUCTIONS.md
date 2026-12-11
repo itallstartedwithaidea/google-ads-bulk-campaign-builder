@@ -4,7 +4,6 @@
 
 Before using this script, ensure you have:
 
-- [ ] Google Ads account with API access
 - [ ] Google Ads Scripts enabled in your account
 - [ ] Manager (MCC) account access (if managing multiple accounts)
 - [ ] Edit access to the Google Sheet
@@ -61,8 +60,10 @@ Set up your configuration in cells A1:B10:
 
 **Required Headers (Row 1):**
 ```
-Campaign | Action | Customer Id | Campaign type | Budget | Campaign status | Campaign Uploaded Check Box
+Campaign | Action | Customer Id | Campaign type | Budget | EU political ads | Campaign status | Campaign Uploaded Check Box
 ```
+
+`EU political ads` must be `Yes` or `No`. Google rejects new campaigns that don't say whether they contain European Union political advertising. The example below leaves the column out to save space.
 
 **Example Data:**
 ```
@@ -113,7 +114,7 @@ Campaign | Ad group | Keyword | Match type | Bid | Status | Uploaded
 **Match Type Reference:**
 - `exact` → Creates `[keyword]`
 - `phrase` → Creates `"keyword"`
-- `broad` → Creates `+keyword`
+- `broad` → Creates `keyword`, with no symbols
 
 ### RSA Data (`rsas to upload` tab)
 
@@ -270,6 +271,8 @@ START
 | `Campaign not found` | Campaign doesn't exist | Run Campaign Module first, wait for propagation |
 | `Ad group not found` | Ad group doesn't exist | Run Ad Group Module before Keywords/RSAs |
 | `Budget must be greater than 0` | Invalid budget | Enter a positive number in Budget column |
+| `EU political ads must be Yes or No` | Empty or other value | Fill in the `EU political ads` column |
+| `RSA Final URL missing` | Empty landing page | Enter the ad's landing page in `Final URL` |
 | `No account found for Customer ID` | Wrong ID format | Use format `123-456-7890` with dashes |
 
 ### Log Level Reference
@@ -340,7 +343,7 @@ If the script fails mid-execution:
 │ MATCH TYPES:                                                │
 │   • exact    → [keyword]                                    │
 │   • phrase   → "keyword"                                    │
-│   • broad    → +keyword                                     │
+│   • broad    → keyword                                      │
 ├─────────────────────────────────────────────────────────────┤
 │ DATE FORMAT:                                                │
 │   • YYYY-MM-DD (preferred)                                  │

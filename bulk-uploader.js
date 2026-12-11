@@ -4,7 +4,7 @@
  * Automates bulk creation of campaigns, ad groups, keywords, and RSAs
  * from a Google Sheets spreadsheet.
  * 
- * @version 1.0.0
+ * @version 1.1.0
  * @license MIT
  */
 
@@ -18,11 +18,15 @@
  */
 var SPREADSHEET_URL = 'https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit';
 
+// Totals for the summary email
+var RESULTS = { campaigns: 0, adGroups: 0, keywords: 0, rsas: 0, errors: [] };
+
 // =============================================================================
 // MAIN FUNCTION
 // =============================================================================
 
 function main() {
+  var config = {};
   try {
     Logger.log("[INFO] Script started.");
 
@@ -32,12 +36,12 @@ function main() {
     var configSheet = spreadsheet.getSheetByName("config and counts");
     if (!configSheet) throw new Error("Config sheet not found: config and counts");
 
-    var config = readConfig(configSheet);
+    config = readConfig(configSheet);
 
     var customerIds = [];
     if (config.customerIdMode === 'ON') {
       if (!config.customerId) throw new Error("Customer ID Mode is ON but no Customer ID provided.");
-      customerIds = config.customerId.split(",").map(function(id) { return id.trim(); });
+      customerIds = String(config.customerId).split(",").map(function(id) { return id.trim(); });
     } else {
       customerIds = [''];
     }
@@ -45,6 +49,9 @@ function main() {
     var customerId = customerIds[0] || '';
     if (customerId) {
       Logger.log("[INFO] Operating on Customer ID: " + customerId);
+      if (typeof AdsManagerApp === 'undefined') {
+        throw new Error("Customer ID Mode is ON, but this script is not running in a manager account. Turn it OFF.");
+      }
       // Switch to the selected client account if running under MCC
       var accountIterator = AdsManagerApp.accounts().withIds([customerId]).get();
       if (accountIterator.hasNext()) {
@@ -52,8 +59,7 @@ function main() {
         AdsManagerApp.select(account);
         Logger.log("[INFO] Successfully selected account: " + customerId);
       } else {
-        Logger.log("[ERROR] No account found for Customer ID: " + customerId);
-        return; // Cannot proceed without correct account selection
+        throw new Error("No account found for Customer ID: " + customerId);
       }
     }
 
@@ -67,12 +73,6 @@ function main() {
 
       if (campaignsCreated === 0) {
         Logger.log("[WARNING] No new campaigns processed while Campaign Module is ON.");
-        if (config.notificationEmailMode === 'ON' && config.notificationEmail) {
-          MailApp.sendEmail(config.notificationEmail, 
-                            "No New Campaigns Uploaded",
-                            "The script ran but no new campaigns were uploaded.");
-          Logger.log("[INFO] Notification email sent regarding no new campaigns.");
-        }
       }
 
       if (campaignsCreated > 0) {
@@ -109,8 +109,37 @@ function main() {
 
     Logger.log("[INFO] Script finished.");
   } catch (e) {
-    Logger.log("[ERROR] Error in main function: " + e.message + "\nStack Trace:\n" + e.stack);
+    logError("Error in main function: " + e.message);
+    Logger.log(e.stack);
   }
+  sendSummary(config);
+}
+
+/**
+ * Logs an error and keeps it for the summary email
+ * @param {string} message - Error text
+ */
+function logError(message) {
+  Logger.log("[ERROR] " + message);
+  RESULTS.errors.push(message);
+}
+
+/**
+ * Emails what was sent and what failed, if notifications are ON
+ * @param {Object} config - Configuration object
+ */
+function sendSummary(config) {
+  if (config.notificationEmailMode !== 'ON' || !config.notificationEmail) return;
+  var lines = [
+    "Campaigns sent to bulk upload: " + RESULTS.campaigns,
+    "Ad groups created: " + RESULTS.adGroups,
+    "Keywords created: " + RESULTS.keywords,
+    "Responsive search ads created: " + RESULTS.rsas,
+    "Errors: " + RESULTS.errors.length
+  ].concat(RESULTS.errors.map(function(e) { return "- " + e; }));
+  MailApp.sendEmail(config.notificationEmail,
+    RESULTS.errors.length ? "Bulk upload finished with errors" : "Bulk upload finished",
+    lines.join("\n"));
 }
 
 // =============================================================================
@@ -175,7 +204,7 @@ function listExistingCampaigns() {
   try {
     Logger.log("[INFO] Scanning all campaigns...");
     var campaignIterator = AdsApp.campaigns()
-      .withCondition("Status IN ['ENABLED', 'PAUSED']")
+      .withCondition("campaign.status != REMOVED")
       .get();
 
     var campaignData = [];
@@ -189,8 +218,8 @@ function listExistingCampaigns() {
     Logger.log("[INFO] Existing campaigns: " + JSON.stringify(campaignData, null, 2));
     return campaignData;
   } catch (e) {
-    Logger.log("[ERROR] Error while listing campaigns: " + e.message + "\nStack:\n" + e.stack);
-    return [];
+    // Stop here: without this list the script could create duplicates
+    throw new Error("Could not list campaigns: " + e.message);
   }
 }
 
@@ -234,15 +263,16 @@ function processCampaigns(spreadsheet, existingCampaigns, customerId) {
         return;
       }
 
-      validateCampaignData(rowData);
+      validateCampaignData(rowData, spreadsheet.getSpreadsheetTimeZone());
       rowData['Customer ID'] = customerId || rowData['Customer Id'];
 
       addCampaign(rowData);
       markUploaded(sheet, entry.headers, sheetRow, 'Campaign Uploaded Check Box');
       campaignsCreated++;
+      RESULTS.campaigns++;
       existingNamesSet.add(sheetCampaignName);
     } catch (e) {
-      Logger.log("[ERROR] Error processing campaign in row " + entry.sheetRow + ": " + e.message);
+      logError("Error processing campaign in row " + entry.sheetRow + ": " + e.message);
     }
   });
 
@@ -262,7 +292,8 @@ function addCampaign(data) {
     'Content exclusions', 'Audience settings', 'Tracking template', 'Custom parameters', 'Final URL suffix',
     'Negative keywords', 'Campaign labels', 'Campaign status', 'Enhanced CPC', 'Target CPA', 'Target ROAS',
     'Maximize conversions', 'Conversion tracking settings', 'Mobile bid adjustment', 'Desktop bid adjustment',
-    'Tablet bid adjustment', 'Impression share target', 'Shared budget', 'Ad group creation', 'Customer ID'
+    'Tablet bid adjustment', 'Impression share target', 'Shared budget', 'Ad group creation', 'Customer ID',
+    'EU political ads'
   ], { moneyInMicros: false });
 
   upload.append(data);
@@ -279,13 +310,21 @@ function addCampaign(data) {
 /**
  * Validates required campaign data
  * @param {Object} data - Campaign data object
+ * @param {string} timeZone - The spreadsheet's time zone, used to read date cells
  */
-function validateCampaignData(data) {
+function validateCampaignData(data, timeZone) {
   if (!data['Campaign']) throw new Error("Campaign name is missing.");
   if (!data['Campaign type']) throw new Error("Campaign type missing.");
   if (!data['Budget'] || data['Budget'] <= 0) throw new Error("Budget must be greater than 0.");
-  if (data['Start date']) data['Start date'] = parseDate(data['Start date']);
-  if (data['End date']) data['End date'] = parseDate(data['End date']);
+  if (data['Start date']) data['Start date'] = parseDate(data['Start date'], timeZone);
+  if (data['End date']) data['End date'] = parseDate(data['End date'], timeZone);
+
+  // Google rejects new campaigns that don't state whether they contain EU political ads
+  var euPolitical = normalizeString(data['EU political ads']);
+  if (euPolitical !== 'yes' && euPolitical !== 'no') {
+    throw new Error("EU political ads must be Yes or No.");
+  }
+  data['EU political ads'] = euPolitical === 'yes' ? 'Yes' : 'No';
 }
 
 // =============================================================================
@@ -337,10 +376,12 @@ function processAdGroupsDirect(spreadsheet, existingCampaigns, customerId) {
       if (!adGroup) {
         var adGroupOperation = campaign.newAdGroupBuilder()
           .withName(d['Ad group'])
-          .withStatus(mapStatus(d['Status']))
+          .withStatus(mapStatus(d['Status']) === 'ENABLED' ? 'ENABLED' : 'PAUSED')
           .withCpc(parseFloat(d['Bid']) || 1.0)
           .build();
         adGroup = adGroupOperation.getResult();
+        if (!adGroup) throw new Error(adGroupOperation.getErrors().join('; '));
+        RESULTS.adGroups++;
         Logger.log("[INFO] Ad group created: " + d['Ad group']);
       } else {
         Logger.log("[INFO] Ad group exists: " + d['Ad group']);
@@ -348,7 +389,7 @@ function processAdGroupsDirect(spreadsheet, existingCampaigns, customerId) {
 
       markUploaded(sheet, entry.headers, entry.sheetRow, 'Uploaded');
     } catch (e) {
-      Logger.log("[ERROR] Error processing ad group in row " + entry.sheetRow + ": " + e.message);
+      logError("Error processing ad group in row " + entry.sheetRow + ": " + e.message);
     }
   });
 }
@@ -413,9 +454,14 @@ function processKeywordsDirect(spreadsheet, existingCampaigns, customerId) {
     try {
       validateKeywordData(d);
 
-      var matchTypeMap = { 'broad': '+', 'phrase': '"', 'exact': '[' };
-      var symbol = matchTypeMap[(d['Match type'] || '').toLowerCase()] || '';
-      var keywordText = symbol ? symbol + d['Keyword'] + (symbol === '+' ? '' : symbol) : d['Keyword'];
+      var matchType = normalizeString(d['Match type']) || 'broad';
+      var keywordText = formatKeyword(d['Keyword'], matchType);
+
+      if (keywordExists(adGroup, d['Keyword'], matchType)) {
+        Logger.log("[INFO] Keyword exists: " + keywordText);
+        markUploaded(sheet, entry.headers, entry.sheetRow, 'Uploaded');
+        return;
+      }
 
       // KeywordBuilder doesn't support status; create first, then pause/remove if needed
       var kwOperation = adGroup.newKeywordBuilder()
@@ -423,6 +469,8 @@ function processKeywordsDirect(spreadsheet, existingCampaigns, customerId) {
         .withCpc(parseFloat(d['Bid']) || 1.0)
         .build();
       var kw = kwOperation.getResult();
+      if (!kw) throw new Error(kwOperation.getErrors().join('; '));
+      RESULTS.keywords++;
       var mappedStatus = mapStatus(d['Status']);
       if (mappedStatus === "PAUSED") {
         kw.pause();
@@ -433,7 +481,7 @@ function processKeywordsDirect(spreadsheet, existingCampaigns, customerId) {
       Logger.log("[INFO] Keyword added: " + d['Keyword']);
       markUploaded(sheet, entry.headers, entry.sheetRow, 'Uploaded');
     } catch (e) {
-      Logger.log("[ERROR] Error processing keyword in row " + entry.sheetRow + ": " + e.message);
+      logError("Error processing keyword in row " + entry.sheetRow + ": " + e.message);
     }
   });
 }
@@ -447,13 +495,32 @@ function validateKeywordData(data) {
 }
 
 /**
- * Checks if a keyword already exists in an ad group
+ * Adds the symbols Google Ads uses for each match type
+ * @param {string} keyword - Keyword text without symbols
+ * @param {string} matchType - exact, phrase or broad
+ * @returns {string} [keyword], "keyword" or keyword
+ */
+function formatKeyword(keyword, matchType) {
+  var text = String(keyword).trim();
+  if (matchType === 'exact') return '[' + text + ']';
+  if (matchType === 'phrase') return '"' + text + '"';
+  if (matchType === 'broad') return text;
+  throw new Error("Match type must be exact, phrase or broad, not: " + matchType);
+}
+
+/**
+ * Checks if a keyword already exists in an ad group with the same match type
  * @param {AdGroup} adGroup - The ad group to check
- * @param {string} keywordText - The keyword text to find
+ * @param {string} keyword - Keyword text without symbols
+ * @param {string} matchType - exact, phrase or broad
  * @returns {boolean} True if keyword exists
  */
-function keywordExists(adGroup, keywordText) {
-  var it = adGroup.keywords().withCondition("Text = '" + keywordText + "'").get();
+function keywordExists(adGroup, keyword, matchType) {
+  var it = adGroup.keywords()
+    .withCondition("ad_group_criterion.keyword.text = '" + escapeName(String(keyword).trim()) + "'")
+    .withCondition("ad_group_criterion.keyword.match_type = " + matchType.toUpperCase())
+    .withCondition("ad_group_criterion.status != REMOVED")
+    .get();
   return it.hasNext();
 }
 
@@ -510,7 +577,7 @@ function processRSAsDirect(spreadsheet, existingCampaigns, customerId) {
     try {
       validateRSAData(d);
 
-      var adBuilder = adGroup.newAd().responsiveSearchAdBuilder().withFinalUrl(d['Final URL'] || 'https://www.example.com');
+      var adBuilder = adGroup.newAd().responsiveSearchAdBuilder().withFinalUrl(d['Final URL']);
       for (var i = 1; i <= 15; i++) {
         var h = d['h' + i] || '';
         if (h) adBuilder = adBuilder.addHeadline(h);
@@ -527,6 +594,8 @@ function processRSAsDirect(spreadsheet, existingCampaigns, customerId) {
       // RSA builder does not support status pre-build
       var adOperation = adBuilder.build();
       var ad = adOperation.getResult();
+      if (!ad) throw new Error(adOperation.getErrors().join('; '));
+      RESULTS.rsas++;
       var mappedStatus = mapStatus(d['Status']);
       if (mappedStatus === "PAUSED") {
         ad.pause();
@@ -537,7 +606,7 @@ function processRSAsDirect(spreadsheet, existingCampaigns, customerId) {
       Logger.log("[INFO] RSA added for Campaign: " + d['Campaign'] + ", Ad group: " + d['Ad group']);
       markUploaded(sheet, entry.headers, entry.sheetRow, 'Uploaded');
     } catch (e) {
-      Logger.log("[ERROR] Error processing RSA in row " + entry.sheetRow + ": " + e.message);
+      logError("Error processing RSA in row " + entry.sheetRow + ": " + e.message);
     }
   });
 }
@@ -549,6 +618,14 @@ function processRSAsDirect(spreadsheet, existingCampaigns, customerId) {
 function validateRSAData(data) {
   if (!data['Campaign']) throw new Error("RSA Campaign name missing.");
   if (!data['Ad group']) throw new Error("RSA Ad group missing.");
+  if (!data['Final URL']) throw new Error("RSA Final URL missing.");
+
+  var headlines = 0, descriptions = 0;
+  for (var i = 1; i <= 15; i++) if (data['h' + i]) headlines++;
+  for (var j = 1; j <= 4; j++) if (data['d' + j]) descriptions++;
+  if (headlines < 3 || descriptions < 2) {
+    throw new Error("RSA needs at least 3 headlines and 2 descriptions.");
+  }
 }
 
 // =============================================================================
@@ -561,7 +638,7 @@ function validateRSAData(data) {
  * @returns {string} Normalized string
  */
 function normalizeString(str) {
-  return (str || '').trim().toLowerCase();
+  return String(str === null || str === undefined ? '' : str).trim().toLowerCase();
 }
 
 /**
@@ -570,9 +647,18 @@ function normalizeString(str) {
  * @returns {string} Valid status (ENABLED, PAUSED, or REMOVED)
  */
 function mapStatus(status) {
-  var s = (status || '').trim().toUpperCase();
+  var s = normalizeString(status).toUpperCase();
   var allowed = ["ENABLED", "PAUSED", "REMOVED"];
   return allowed.indexOf(s) >= 0 ? s : "PAUSED";
+}
+
+/**
+ * Escapes quotes and backslashes for use inside a condition
+ * @param {string} name - Text to escape
+ * @returns {string} Escaped text
+ */
+function escapeName(name) {
+  return String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
 /**
@@ -581,7 +667,8 @@ function mapStatus(status) {
  * @returns {Campaign|null} Campaign object or null
  */
 function findCampaignByName(name) {
-  var it = AdsApp.campaigns().withCondition("Name = '" + name + "'").get();
+  var it = AdsApp.campaigns().withCondition("campaign.name = '" + escapeName(name) + "'")
+    .withCondition("campaign.status != REMOVED").get();
   return it.hasNext() ? it.next() : null;
 }
 
@@ -592,7 +679,8 @@ function findCampaignByName(name) {
  * @returns {AdGroup|null} Ad group object or null
  */
 function findAdGroupByName(campaign, adGroupName) {
-  var it = campaign.adGroups().withCondition("Name = '" + adGroupName + "'").get();
+  var it = campaign.adGroups().withCondition("ad_group.name = '" + escapeName(adGroupName) + "'")
+    .withCondition("ad_group.status != REMOVED").get();
   return it.hasNext() ? it.next() : null;
 }
 
@@ -642,19 +730,20 @@ function markUploaded(sheet, headers, sheetRow, uploadColName) {
 /**
  * Parses various date formats into YYYY-MM-DD
  * @param {string|Date} date - Date to parse
+ * @param {string} timeZone - Time zone of the spreadsheet
  * @returns {string} Date in YYYY-MM-DD format
  */
-function parseDate(date) {
+function parseDate(date, timeZone) {
   if (!date) throw new Error("Date is empty.");
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
   if (/^\d{8}$/.test(date)) {
-    return date.replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3');
+    return String(date).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3');
   }
 
   var parsedDate = new Date(date);
   if (isNaN(parsedDate.getTime())) {
     throw new Error("Invalid date format: " + date);
   }
-  return Utilities.formatDate(parsedDate, "GMT", "yyyy-MM-dd");
+  return Utilities.formatDate(parsedDate, timeZone || "GMT", "yyyy-MM-dd");
 }

@@ -14,7 +14,7 @@ A Google Apps Script for automating bulk creation of Google Ads campaigns, ad gr
 - **RSA Builder** - Create Responsive Search Ads with up to 15 headlines and 4 descriptions
 - **MCC Support** - Operate across multiple accounts from a Manager account
 - **Duplicate Prevention** - Automatic tracking to prevent re-uploading
-- **Email Notifications** - Get notified when uploads complete or fail
+- **Email Notifications** - Get a summary of what was created and what failed after each run
 
 ## Quick Start
 
@@ -31,7 +31,7 @@ Create a Google Sheet with these tabs:
 
 1. Open Google Ads → Tools & Settings → Bulk Actions → Scripts
 2. Create a new script
-3. Paste the contents of [`src/bulk-uploader.js`](src/bulk-uploader.js)
+3. Paste the contents of [`bulk-uploader.js`](bulk-uploader.js)
 4. Update the `SPREADSHEET_URL` variable with your Sheet URL
 5. Save and authorize
 
@@ -45,21 +45,21 @@ Create a Google Sheet with these tabs:
 
 | Document | Description |
 |----------|-------------|
-| [Setup & Usage Guide](docs/INSTRUCTIONS.md) | Step-by-step setup and usage instructions |
-| [Technical Documentation](docs/TECHNICAL.md) | Architecture, functions, and data specifications |
-| [Sheet Templates](examples/) | Example data structures for each tab |
+| [Setup & Usage Guide](INSTRUCTIONS.md) | Step-by-step setup and usage instructions |
+| [Technical Documentation](TECHNICAL.md) | Architecture, functions, and data specifications |
+| [Sheet Templates](examples/) | Example data for each tab, as CSV files you can import |
 
 ## Repository Structure
 
 ```
-google-ads-bulk-uploader/
+google-ads-bulk-campaign-builder/
 ├── README.md                 # This file
 ├── LICENSE                   # MIT License
-├── src/
-│   └── bulk-uploader.js      # Main Google Ads Script
-├── docs/
-│   ├── INSTRUCTIONS.md       # Setup and usage guide
-│   └── TECHNICAL.md          # Technical documentation
+├── CHANGELOG.md              # What changed in each version
+├── INSTRUCTIONS.md           # Setup and usage guide
+├── TECHNICAL.md              # Technical documentation
+├── bulk-uploader.js          # Main Google Ads Script
+├── google-ads-bulk-uploader.zip  # Everything here in one download
 └── examples/
     ├── config-template.csv   # Config tab structure
     ├── campaigns-template.csv    # Campaign data structure
@@ -95,7 +95,7 @@ Each module can be toggled independently in the configuration.
 |-------|------------|--------|
 | keyword | exact | [keyword] |
 | keyword | phrase | "keyword" |
-| keyword | broad | +keyword |
+| keyword | broad | keyword |
 
 ## Requirements
 
@@ -105,6 +105,7 @@ Each module can be toggled independently in the configuration.
 
 ## Limitations
 
+- Campaigns go through Google's bulk upload, which runs after the script sends them. Check **Tools → Bulk actions → Uploads** for any the upload rejected; the sheet marks them as uploaded either way
 - Single account per execution (first ID if multiple provided)
 - No negative keyword support currently
 - RSA pinning not implemented

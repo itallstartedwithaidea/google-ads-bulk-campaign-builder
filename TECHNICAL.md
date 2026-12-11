@@ -2,7 +2,7 @@
 
 ## Overview
 
-This Google Apps Script automates the creation of Google Ads campaigns, ad groups, keywords, and Responsive Search Ads (RSAs) from a Google Sheets spreadsheet. It's designed for bulk account building and supports MCC (Manager Account) operations.
+This Google Ads script automates the creation of Google Ads campaigns, ad groups, keywords, and Responsive Search Ads (RSAs) from a Google Sheets spreadsheet. It's designed for bulk account building and supports MCC (Manager Account) operations.
 
 ---
 
@@ -63,7 +63,8 @@ The `config and counts` sheet controls script behavior:
 | Customer Id | ✓ | Target account |
 | Campaign type | ✓ | Search, Display, etc. |
 | Budget | ✓ | Daily budget (must be > 0) |
-| Budget type | | Standard/Accelerated |
+| EU political ads | ✓ | Yes or No. Google requires this for every new campaign |
+| Budget type | | Daily |
 | Bid strategy type | | Manual CPC, Target CPA, etc. |
 | Networks | | Search, Display partners |
 | Location | | Geographic targeting |
@@ -89,7 +90,7 @@ The `config and counts` sheet controls script behavior:
 | Campaign | ✓ | Parent campaign name |
 | Ad group | ✓ | Parent ad group name |
 | Keyword | ✓ | Keyword text |
-| Match type | | broad/phrase/exact |
+| Match type | | broad/phrase/exact (broad if empty) |
 | Bid | | Keyword-level CPC |
 | Status | | ENABLED/PAUSED/REMOVED |
 | Uploaded | | Auto-marked TRUE after upload |
@@ -100,9 +101,9 @@ The `config and counts` sheet controls script behavior:
 |--------|----------|-------------|
 | Campaign | ✓ | Parent campaign name |
 | Ad group | ✓ | Parent ad group name |
-| Final URL | | Landing page URL |
-| h1 - h15 | | Headlines (up to 15) |
-| d1 - d4 | | Descriptions (up to 4) |
+| Final URL | ✓ | Landing page URL |
+| h1 - h15 | ✓ (3) | Headlines (3 to 15) |
+| d1 - d4 | ✓ (2) | Descriptions (2 to 4) |
 | p1, p2 | | Display path segments |
 | Tracking template | | URL tracking template |
 | Final URL suffix | | URL parameters |
@@ -142,7 +143,8 @@ The `config and counts` sheet controls script behavior:
 |----------|---------|
 | `processKeywordsDirect()` | Creates keywords via direct API |
 | `validateKeywordData(data)` | Validates keyword requirements |
-| `keywordExists()` | Checks for duplicate keywords |
+| `formatKeyword()` | Adds the match type symbols |
+| `keywordExists()` | Checks for the same keyword and match type |
 
 ### RSA Operations
 
@@ -159,6 +161,7 @@ The `config and counts` sheet controls script behavior:
 | `findAdGroupByName(campaign, name)` | Retrieves ad group within campaign |
 | `getSheetData(sheet)` | Parses sheet into structured data |
 | `markUploaded()` | Sets upload checkbox to TRUE |
+| `escapeName(name)` | Escapes quotes in names used in conditions |
 | `normalizeString(str)` | Lowercases and trims strings |
 | `mapStatus(status)` | Normalizes status values |
 | `parseDate(date)` | Converts dates to YYYY-MM-DD format |
@@ -193,7 +196,7 @@ Keywords are formatted based on match type:
 
 | Match Type | Input | Output |
 |------------|-------|--------|
-| Broad | keyword | +keyword |
+| Broad | keyword | keyword |
 | Phrase | keyword | "keyword" |
 | Exact | keyword | [keyword] |
 
@@ -206,7 +209,7 @@ The script implements comprehensive error handling:
 - Try/catch blocks around all major operations
 - Detailed logging with `[INFO]`, `[WARNING]`, `[ERROR]` prefixes
 - Row-level error isolation (one bad row doesn't stop processing)
-- Email notifications for zero-upload scenarios
+- A summary email after each run, listing what was created and every error
 
 ---
 

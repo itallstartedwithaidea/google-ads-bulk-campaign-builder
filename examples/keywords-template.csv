@@ -1,0 +1,9 @@
+Campaign,Ad group,Keyword,Match type,Bid,Status,Uploaded
+Brand - Q1 2027,Brand - Core,acme company,exact,2.00,ENABLED,FALSE
+Brand - Q1 2027,Brand - Core,acme,phrase,1.75,ENABLED,FALSE
+Brand - Q1 2027,Brand - Misspellings,acma company,exact,1.50,ENABLED,FALSE
+Brand - Q1 2027,Brand - Product,acme widgets,exact,2.25,ENABLED,FALSE
+Generic - Q1 2027,Generic - Main,buy widgets online,phrase,3.00,ENABLED,FALSE
+Generic - Q1 2027,Generic - Main,best widgets,broad,2.50,ENABLED,FALSE
+Generic - Q1 2027,Generic - Long Tail,affordable widgets for small business,phrase,1.75,ENABLED,FALSE
+Competitor - Q1 2027,Competitor - Direct,competitor name alternative,exact,3.50,ENABLED,FALSE

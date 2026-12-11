@@ -1,0 +1,4 @@
+Campaign,Action,Customer Id,Campaign type,Networks,Budget,Budget type,Bid strategy type,Location,Start date,End date,EU political ads,Campaign status,Campaign Uploaded Check Box
+Brand - Q1 2027,ADD,123-456-7890,Search,Google Search,50,Daily,Manual CPC,United States,2027-01-01,2027-03-31,No,PAUSED,FALSE
+Generic - Q1 2027,ADD,123-456-7890,Search,Google Search,100,Daily,Manual CPC,United States,2027-01-01,2027-03-31,No,PAUSED,FALSE
+Competitor - Q1 2027,ADD,123-456-7890,Search,Google Search,75,Daily,Manual CPC,United States,2027-01-01,2027-03-31,No,PAUSED,FALSE
